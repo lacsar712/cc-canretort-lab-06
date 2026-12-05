@@ -16,6 +16,7 @@ def seed_data() -> None:
             ("BATCH-甜玉米03", "甜玉米", 600, "草稿"),
             ("BATCH-银耳04", "银耳羹", 400, "齐套"),
             ("BATCH-红烧05", "红烧肉", 500, "已出库"),
+            ("BATCH-景迈03", "景迈山笋", 500, "齐套"),
         ]
         for no, sku, qty, st in batches:
             conn.execute(
@@ -41,6 +42,23 @@ def seed_data() -> None:
         conn.execute(
             "INSERT INTO cool_depress(cool_no, batch_no, psi_end, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
             ("CL-01", "BATCH-黄桃01", 0.12, "已稳温", "seed", "seed", ts, ts),
+        )
+        # COOL-景迈03：主链走到冷却减压，釜温仍震荡未稳；商检席须见「冷却未稳禁商检抽样」。
+        conn.execute(
+            "INSERT INTO vent_seal(vent_no, batch_no, seal_bar, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+            ("VT-景迈03", "BATCH-景迈03", 1.6, "正式排气", "seed", "seed", ts, ts),
+        )
+        conn.execute(
+            "INSERT INTO retort_curve(curve_no, batch_no, target_c, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+            ("CV-景迈03", "BATCH-景迈03", 121.0, "已闭档", "seed", "seed", ts, ts),
+        )
+        conn.execute(
+            "INSERT INTO f0_total(f0_no, batch_no, f0_min, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+            ("F0-景迈03", "BATCH-景迈03", 14.5, "已达标", "seed", "seed", ts, ts),
+        )
+        conn.execute(
+            "INSERT INTO cool_depress(cool_no, batch_no, psi_end, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+            ("COOL-景迈03", "BATCH-景迈03", 0.4, "降压中", "釜温震荡未稳", "seed", ts, ts),
         )
         conn.execute(
             "INSERT INTO qc_inspection(insp_no, batch_no, sample_n, status, note, actor, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",

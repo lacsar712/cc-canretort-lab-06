@@ -5,6 +5,18 @@ from __future__ import annotations
 from typing import Any
 
 from db import audit, connect, now_iso
+from services import batch_gate
+
+
+def sampling_light(batch_no: str) -> dict[str, Any]:
+    """商检齐套灯（商检芯片）：冷却未稳不得涂成可抽绿。"""
+    gate = batch_gate.sample_gate(batch_no)
+    return {
+        "batch_no": batch_no,
+        "ok": gate["ok"],
+        "chip": "可抽" if gate["ok"] else "禁抽",
+        "reason": gate["reason"],
+    }
 
 
 def list_items(limit: int = 200) -> list[dict[str, Any]]:
@@ -41,13 +53,19 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     cols = ['insp_no', 'batch_no', 'sample_n', 'status', 'note', 'actor', 'created_at', 'updated_at']
     values = [data.get(c) for c in cols]
     ph = ", ".join("?" for _ in cols)
-    with connect() as conn:
-        cur = conn.execute(
-            "INSERT INTO qc_inspection (" + ", ".join(cols) + ") VALUES (" + ph + ")",
-            values,
-        )
-        conn.commit()
-        item_id = int(cur.lastrowid)
+    # 商检台账先读拦阻：联读锁内闸口核验与落库同窗串行，当场拒回刷。
+    with batch_gate.GATE_LOCK:
+        with connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            gate = batch_gate.sample_gate(str(data["batch_no"]), conn)
+            if not gate["ok"]:
+                raise ValueError(gate["reason"])
+            cur = conn.execute(
+                "INSERT INTO qc_inspection (" + ", ".join(cols) + ") VALUES (" + ph + ")",
+                values,
+            )
+            conn.commit()
+            item_id = int(cur.lastrowid)
     audit("qc_inspection", item_id, "create", "商检抽样写入", actor)
     item = get_item(item_id)
     if not item:

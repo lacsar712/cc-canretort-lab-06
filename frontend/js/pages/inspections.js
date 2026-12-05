@@ -31,7 +31,17 @@
         const out = await CR.get("/api/gate/snapshot?batch_no=" + encodeURIComponent(pile));
         document.getElementById("cross-out").textContent = JSON.stringify(out, null, 2);
         const readyBox = document.getElementById("readiness-box");
-        if (readyBox) CR.renderReadiness(readyBox, out.readiness);
+        if (readyBox) {
+          CR.renderReadiness(readyBox, out.readiness);
+          if (out.sample_gate) {
+            const g = out.sample_gate;
+            const chip = document.createElement("p");
+            chip.innerHTML = '<span class="chip ' + (g.ok ? "ok" : "warn") + '">' +
+              (g.ok ? "可抽" : "禁抽") + "</span> <span class=\"muted\">商检芯片：" +
+              (g.reason || "冷却已稳温，可登记抽样") + "</span>";
+            readyBox.prepend(chip);
+          }
+        }
       } catch (ex) {
         CR.flash(ex, true);
       }

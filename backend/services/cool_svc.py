@@ -6,17 +6,45 @@ from typing import Any
 
 from db import audit, connect, now_iso
 
+STABLE_STATUS = "已稳温"
+
+
+def _stamp_of(status: str) -> str:
+    return "已稳温·可抽样" if status == STABLE_STATUS else "未稳·禁商检抽样"
+
+
+def _with_stamp(row: dict[str, Any]) -> dict[str, Any]:
+    row["stable_stamp"] = _stamp_of(str(row.get("status") or ""))
+    return row
+
+
+def stability_stamp(batch_no: str) -> dict[str, Any]:
+    """冷却详情稳态印章：釜温震荡（降压中）盖「未稳」，不得涂成可抽绿。"""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM cool_depress WHERE batch_no=? ORDER BY id DESC LIMIT 1",
+            (batch_no,),
+        ).fetchone()
+    status = str(row["status"]) if row and row["status"] else ""
+    return {
+        "batch_no": batch_no,
+        "cool_no": row["cool_no"] if row else None,
+        "status": status or None,
+        "stable": status == STABLE_STATUS,
+        "stamp": _stamp_of(status) if row else "无冷却账·禁商检抽样",
+    }
+
 
 def list_items(limit: int = 200) -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute("SELECT * FROM cool_depress ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-    return [dict(r) for r in rows]
+    return [_with_stamp(dict(r)) for r in rows]
 
 
 def get_item(item_id: int) -> dict[str, Any] | None:
     with connect() as conn:
         r = conn.execute("SELECT * FROM cool_depress WHERE id=?", (item_id,)).fetchone()
-    return dict(r) if r else None
+    return _with_stamp(dict(r)) if r else None
 
 
 def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:

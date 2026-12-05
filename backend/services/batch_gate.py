@@ -1,15 +1,48 @@
 # -*- coding: utf-8 -*-
-"""杀菌釜联读：跨表只读拼装。"""
+"""杀菌釜联读：跨表只读拼装 + 商检抽样联读锁。"""
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from db import connect
 from services.retort_rules import readiness_from_snapshot
 
+# 联读锁：商检抽样闸口核对与落库须同窗串行，同窗抽样不双落。
+GATE_LOCK = threading.RLock()
+
 
 def _row(conn, sql: str, args: tuple = ()) -> Any:
     return conn.execute(sql, args).fetchone()
+
+
+def sample_gate(batch_no: str, conn: Any | None = None) -> dict[str, Any]:
+    """商检抽样闸口：冷却稳态切流锁。
+
+    冷却未稳（非已稳温）或同窗已登记抽样，均不放行；reason 为拒因。
+    传入 conn 时在该连接事务内核验（配合 BEGIN IMMEDIATE 当场拒回刷）。
+    """
+    if conn is None:
+        with connect() as c:
+            return sample_gate(batch_no, c)
+    cool = _row(conn, "SELECT * FROM cool_depress WHERE batch_no=? ORDER BY id DESC LIMIT 1", (batch_no,))
+    insp = _row(conn, "SELECT * FROM qc_inspection WHERE batch_no=? ORDER BY id DESC LIMIT 1", (batch_no,))
+    cool_status = str(cool["status"]) if cool and cool["status"] else ""
+    stable = cool_status == "已稳温"
+    already = insp is not None
+    reasons: list[str] = []
+    if not stable:
+        reasons.append("冷却未稳禁商检抽样")
+    if already:
+        reasons.append("同窗抽样不双落：该装罐批已登记商检抽样")
+    return {
+        "batch_no": batch_no,
+        "ok": not reasons,
+        "stable": stable,
+        "cool_status": cool_status or None,
+        "already_sampled": already,
+        "reason": "；".join(reasons),
+    }
 
 
 def snapshot(batch_no: str) -> dict[str, Any]:
@@ -34,6 +67,7 @@ def snapshot(batch_no: str) -> dict[str, Any]:
         "cert": dict(cert) if cert else None,
     }
     snap["readiness"] = readiness_from_snapshot(snap)
+    snap["sample_gate"] = sample_gate(batch_no)
     return snap
 
 
